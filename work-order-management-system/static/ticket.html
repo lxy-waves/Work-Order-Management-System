@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>工单详情</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,sans-serif;background:#f0f2f5}
+.nav{background:#001529;color:#fff;padding:0 24px;display:flex;align-items:center;height:48px}
+.nav a{color:#ffffffa6;text-decoration:none;margin-right:24px;font-size:14px}
+.nav a:hover,.nav a.active{color:#fff}
+.nav .user{margin-left:auto;font-size:13px;color:#ffffffa6}
+.nav .logout{color:#ffffffa6;cursor:pointer;margin-left:16px}
+.container{max-width:900px;margin:24px auto;padding:0 16px}
+.card{background:#fff;border-radius:6px;padding:20px;margin-bottom:16px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.card h3{font-size:15px;margin-bottom:12px;color:#333;border-bottom:1px solid #f0f0f0;padding-bottom:8px}
+.info-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;font-size:13px}
+.info-grid .l{color:#999}.info-grid .v{color:#333}
+.sb{padding:2px 10px;border-radius:3px;font-size:13px;font-weight:500}
+.s-draft{background:#f0f0f0;color:#666}.s-approving{background:#fff7e6;color:#fa8c16}
+.s-approved{background:#e6f7ff;color:#1890ff}.s-in_progress{background:#f6ffed;color:#52c41a}
+.s-resolved{background:#e6fffb;color:#13c2c2}.s-closed{background:#f0f0f0;color:#999}
+.s-rejected{background:#fff1f0;color:#ff4d4f}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.actions button{padding:6px 16px;border:1px solid #d9d9d9;border-radius:4px;font-size:13px;cursor:pointer;background:#fff}
+.actions button:hover{border-color:#1890ff;color:#1890ff}
+.actions button.pri{background:#1890ff;color:#fff;border:none}.actions button.pri:hover{background:#40a9ff}
+.actions button.dan{background:#ff4d4f;color:#fff;border:none}.actions button.dan:hover{background:#ff7875}
+.actions button.ok{background:#52c41a;color:#fff;border:none}.actions button.ok:hover{background:#73d13d}
+.timeline{position:relative;padding-left:24px}
+.timeline::before{content:'';position:absolute;left:8px;top:0;bottom:0;width:2px;background:#e8e8e8}
+.tl-item{position:relative;margin-bottom:16px}
+.tl-item::before{content:'';position:absolute;left:-20px;top:4px;width:10px;height:10px;border-radius:50%;background:#1890ff;border:2px solid #fff;box-shadow:0 0 0 2px #1890ff}
+.tl-item .ts{font-size:12px;color:#999}
+.tl-item .ct{font-size:13px;color:#333;margin-top:2px}
+.tl-item .tag{font-size:12px;background:#e6f7ff;color:#1890ff;padding:1px 6px;border-radius:2px;margin-right:6px}
+.fg{margin-bottom:12px}
+.fg label{display:block;margin-bottom:4px;font-size:13px;color:#333}
+.fg input,.fg select,.fg textarea{width:100%;padding:8px 10px;border:1px solid #d9d9d9;border-radius:4px;font-size:13px}
+.fg textarea{resize:vertical;min-height:60px}
+.fg input:focus,.fg select:focus,.fg textarea:focus{outline:none;border-color:#1890ff}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<nav class="nav">
+<a href="/static/index.html">首页</a>
+<a href="/static/tickets.html">工单列表</a>
+<span class="user" id="userInfo"></span>
+<span class="logout" onclick="logout()">退出</span>
+</nav>
+<div class="container" id="app"></div>
+
+<script>
+const token=localStorage.getItem('token');
+if(!token)location.href='/static/login.html';
+const AUTH={'Authorization':'Bearer '+token};
+const me=JSON.parse(localStorage.getItem('user')||'{}');
+document.getElementById('userInfo').textContent=me.real_name+' ('+me.role+')';
+function logout(){localStorage.clear();location.href='/static/login.html';}
+
+const params=new URLSearchParams(location.search);
+const ticketId=params.get('id');
+const isNew=params.get('new')==='1';
+
+const SM={draft:'草稿',approving:'审批中',approved:'已审批',in_progress:'处理中',resolved:'已解决',closed:'已关闭',rejected:'已驳回'};
+const CS={draft:'s-draft',approving:'s-approving',approved:'s-approved',in_progress:'s-in_progress',resolved:'s-resolved',closed:'s-closed',rejected:'s-rejected'};
+
+async function api(url,method,body){
+  const opts={method,headers:{...AUTH,'Content-Type':'application/json'}};
+  if(body)opts.body=JSON.stringify(body);
+  const res=await fetch(url,opts);
+  const data=await res.json();
+  if(!res.ok){alert(data.error||'操作失败');return null;}
+  return data;
+}
+
+function act(action,comment){
+  api('/api/tickets/'+ticketId+'/'+action,'POST',comment?{comment}:undefined).then(d=>{if(d)location.reload()});
+}
+
+function renderActions(t){
+  const s=t.status; let h='';
+  if(s==='draft'||s==='rejected')h+='<button class="pri" onclick="act(\'submit\')">提交审批</button>';
+  if(s==='approving'&&(me.role==='approver'||me.role==='admin')){
+    h+='<button class="pri" onclick="act(\'approve\')">审批通过</button>';
+    h+='<button class="dan" onclick="rejectDialog()">驳回</button>';
+  }
+  if(s!=='draft'&&s!=='rejected'&&s!=='approving'&&s!=='closed'&&(me.role==='approver'||me.role==='admin'))
+    h+='<button class="dan" onclick="rejectDialog()">驳回</button>';
+  if(s==='approved'&&(me.role==='operator'||me.role==='admin'))
+    h+='<button class="ok" onclick="act(\'start\')">开始处理</button>';
+  if(s==='in_progress'&&(me.role==='operator'||me.role==='admin'))
+    h+='<button class="ok" onclick="resolveDialog()">完成回单</button>';
+  if(s==='resolved')h+='<button class="pri" onclick="act(\'close\')">关闭工单</button>';
+  h+='<button onclick="transferDialog()">转交</button>';
+  return h;
+}
+
+function rejectDialog(){const c=prompt('驳回原因:');if(c)act('reject',c);}
+function resolveDialog(){const c=prompt('回单说明:');if(c)act('resolve',c);}
+function transferDialog(){
+  const uid=prompt('转交给用户ID:');if(!uid)return;
+  const r=prompt('转交原因:');if(!r)return;
+  api('/api/tickets/'+ticketId+'/transfer','POST',{to_user_id:parseInt(uid),reason:r}).then(d=>{if(d)location.reload()});
+}
+
+async function renderDetail(){
+  const res=await fetch('/api/tickets/'+ticketId,{headers:AUTH});
+  const data=await res.json();
+  const t=data.ticket, logs=data.logs||[];
+  let h='<div class="card"><h3>工单信息 <span class="sb '+CS[t.status]+'">'+SM[t.status]+'</span></h3>';
+  h+='<div class="info-grid">';
+  h+='<div><span class="l">编号</span><br><span class="v">'+t.ticket_no+'</span></div>';
+  h+='<div><span class="l">标题</span><br><span class="v">'+t.title+'</span></div>';
+  h+='<div><span class="l">类型</span><br><span class="v">'+(t.type==='fault'?'故障':'需求')+'</span></div>';
+  h+='<div><span class="l">优先级</span><br><span class="v">'+t.priority+'</span></div>';
+  h+='<div><span class="l">部门</span><br><span class="v">'+(t.dept_name||'-')+'</span></div>';
+  h+='<div><span class="l">创建时间</span><br><span class="v">'+t.created_at+'</span></div>';
+  h+='<div><span class="l">截止时间</span><br><span class="v">'+(t.deadline_at||'-')+(t.is_timeout?' <span style="color:#ff4d4f">[超时]</span>':'')+'</span></div>';
+  h+='<div><span class="l">处理人ID</span><br><span class="v">'+(t.handler_id||'未分配')+'</span></div>';
+  h+='</div>';
+  h+='<div style="margin-top:12px"><span class="l">描述</span><br><span class="v">'+(t.description||'无')+'</span></div>';
+  h+='<div style="margin-top:8px"><span class="l">备注</span><br><span class="v">'+(t.remark||'无')+'</span></div>';
+  h+='<div class="actions">'+renderActions(t)+'</div></div>';
+
+  h+='<div class="card"><h3>操作日志</h3><div class="timeline">';
+  if(!logs.length)h+='<div style="color:#999;font-size:13px">暂无日志</div>';
+  logs.forEach(l=>{
+    h+='<div class="tl-item"><div class="ts">'+l.created_at+'</div>';
+    h+='<div class="ct"><span class="tag">'+l.action+'</span>'+l.operator_name+': '+l.comment+'</div></div>';
+  });
+  h+='</div></div>';
+  document.getElementById('app').innerHTML=h;
+}
+
+function renderCreate(){
+  let h='<div class="card"><h3>新建工单</h3>';
+  h+='<div class="fg"><label>标题 *</label><input id="fTitle"></div>';
+  h+='<div class="fg"><label>描述</label><textarea id="fDesc"></textarea></div>';
+  h+='<div class="fg"><label>类型 *</label><select id="fType"><option value="fault">故障</option><option value="demand">需求</option></select></div>';
+  h+='<div class="fg"><label>优先级 *</label><select id="fPri"><option value="medium">中</option><option value="high">高</option><option value="low">低</option></select></div>';
+  h+='<div class="fg"><label>部门</label><input id="fDept"></div>';
+  h+='<div class="fg"><label>处理人ID</label><input id="fHandler" type="number"></div>';
+  h+='<div class="fg"><label>备注</label><input id="fRemark"></div>';
+  h+='<button class="pri" onclick="doCreate()" style="padding:8px 24px">创建工单</button></div>';
+  document.getElementById('app').innerHTML=h;
+}
+
+async function doCreate(){
+  const body={title:document.getElementById('fTitle').value,type:document.getElementById('fType').value,priority:document.getElementById('fPri').value};
+  if(!body.title){alert('请输入标题');return;}
+  const desc=document.getElementById('fDesc').value;if(desc)body.description=desc;
+  const dept=document.getElementById('fDept').value;if(dept)body.dept_name=dept;
+  const hid=document.getElementById('fHandler').value;if(hid)body.handler_id=parseInt(hid);
+  const rem=document.getElementById('fRemark').value;if(rem)body.remark=rem;
+  const d=await api('/api/tickets','POST',body);
+  if(d)location.href='/static/ticket.html?id='+d.id;
+}
+
+if(isNew)renderCreate();else renderDetail();
+</script>
+</body>
+</html>

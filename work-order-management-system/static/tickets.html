@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>运维工单系统 - 工单列表</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: -apple-system, sans-serif; background:#f0f2f5; }
+.nav { background:#001529; color:#fff; padding:0 24px; display:flex; align-items:center; height:48px; }
+.nav a { color:#ffffffa6; text-decoration:none; margin-right:24px; font-size:14px; }
+.nav a:hover, .nav a.active { color:#fff; }
+.nav .user { margin-left:auto; font-size:13px; color:#ffffffa6; }
+.nav .logout { color:#ffffffa6; cursor:pointer; margin-left:16px; }
+.container { max-width:1100px; margin:24px auto; padding:0 16px; }
+.toolbar { background:#fff; padding:16px; border-radius:6px; margin-bottom:16px; display:flex; gap:12px; align-items:center; }
+.toolbar select, .toolbar button, .toolbar input { padding:6px 12px; border:1px solid #d9d9d9; border-radius:4px; font-size:13px; }
+.toolbar button { background:#1890ff; color:#fff; border:none; cursor:pointer; }
+.toolbar button:hover { background:#40a9ff; }
+.toolbar .btn-new { background:#52c41a; }
+.toolbar .btn-new:hover { background:#73d13d; }
+table { width:100%; border-collapse:collapse; font-size:13px; background:#fff; border-radius:6px; overflow:hidden; }
+th, td { padding:10px 12px; text-align:left; border-bottom:1px solid #f0f0f0; }
+th { background:#fafafa; color:#666; font-weight:500; }
+tr:hover { background:#fafafa; }
+td a { color:#1890ff; text-decoration:none; }
+.status { padding:2px 8px; border-radius:3px; font-size:12px; }
+.status-draft { background:#f0f0f0; color:#666; }
+.status-approving { background:#fff7e6; color:#fa8c16; }
+.status-approved { background:#e6f7ff; color:#1890ff; }
+.status-in_progress { background:#f6ffed; color:#52c41a; }
+.status-resolved { background:#e6fffb; color:#13c2c2; }
+.status-closed { background:#f0f0f0; color:#999; }
+.status-rejected { background:#fff1f0; color:#ff4d4f; }
+.pagination { margin-top:16px; text-align:center; }
+.pagination button { padding:6px 12px; margin:0 4px; border:1px solid #d9d9d9; background:#fff; border-radius:4px; cursor:pointer; font-size:13px; }
+.pagination button:hover { border-color:#1890ff; color:#1890ff; }
+.pagination button:disabled { color:#ccc; cursor:not-allowed; }
+.pagination span { font-size:13px; color:#666; margin:0 8px; }
+</style>
+</head>
+<body>
+<nav class="nav">
+  <a href="/static/index.html">首页</a>
+  <a href="/static/tickets.html" class="active">工单列表</a>
+  <span class="user" id="userInfo"></span>
+  <span class="logout" onclick="logout()">退出</span>
+</nav>
+
+<div class="container">
+  <div class="toolbar">
+    <select id="filterStatus" onchange="load(1)">
+      <option value="">全部状态</option>
+      <option value="draft">草稿</option>
+      <option value="approving">审批中</option>
+      <option value="approved">已审批</option>
+      <option value="in_progress">处理中</option>
+      <option value="resolved">已解决</option>
+      <option value="closed">已关闭</option>
+      <option value="rejected">已驳回</option>
+    </select>
+    <select id="filterType" onchange="load(1)">
+      <option value="">全部类型</option>
+      <option value="fault">故障</option>
+      <option value="demand">需求</option>
+    </select>
+    <button onclick="load(1)">查询</button>
+    <a href="/static/ticket.html?new=1" class="btn-new" style="padding:6px 12px;border-radius:4px;font-size:13px;text-decoration:none;color:#fff;">+ 新建工单</a>
+  </div>
+
+  <table>
+    <thead><tr><th>编号</th><th>标题</th><th>类型</th><th>优先级</th><th>状态</th><th>部门</th><th>创建时间</th></tr></thead>
+    <tbody id="list"></tbody>
+  </table>
+
+  <div class="pagination" id="pager"></div>
+</div>
+
+<script>
+const token = localStorage.getItem('token');
+if (!token) location.href = '/static/login.html';
+const AUTH = {'Authorization':'Bearer '+token};
+const me = JSON.parse(localStorage.getItem('user')||'{}');
+document.getElementById('userInfo').textContent = me.real_name + ' (' + me.role + ')';
+function logout() { localStorage.clear(); location.href = '/static/login.html'; }
+
+const STATUS_MAP = {draft:'草稿', submitting:'提交中', approving:'审批中', approved:'已审批', in_progress:'处理中', resolved:'已解决', closed:'已关闭', rejected:'已驳回'};
+const STATUS_CLASS = {draft:'status-draft', approving:'status-approving', approved:'status-approved', in_progress:'status-in_progress', resolved:'status-resolved', closed:'status-closed', rejected:'status-rejected'};
+
+async function load(page) {
+  page = page || 1;
+  const status = document.getElementById('filterStatus').value;
+  const type = document.getElementById('filterType').value;
+  let url = '/api/tickets?page='+page+'&size=15';
+  if (status) url += '&status='+status;
+  if (type) url += '&type='+type;
+
+  const res = await fetch(url, {headers:AUTH});
+  const data = await res.json();
+
+  let html = '';
+  data.list.forEach(t => {
+    html += `<tr>
+      <td><a href="/static/ticket.html?id=${t.id}">${t.ticket_no}</a></td>
+      <td>${t.title}</td>
+      <td>${t.type==='fault'?'故障':'需求'}</td>
+      <td>${t.priority==='high'?'<span style="color:#ff4d4f">高</span>':t.priority==='medium'?'中':'低'}</td>
+      <td><span class="status ${STATUS_CLASS[t.status]||''}">${STATUS_MAP[t.status]||t.status}</span></td>
+      <td>${t.dept_name||'-'}</td>
+      <td>${t.created_at.slice(0,10)}</td></tr>`;
+  });
+  if (!html) html = '<tr><td colspan="7" style="text-align:center;color:#999;">暂无数据</td></tr>';
+  document.getElementById('list').innerHTML = html;
+
+  const totalPages = Math.ceil(data.total / data.size) || 1;
+  let pagerHtml = `<button ${page<=1?'disabled':''} onclick="load(${page-1})">上一页</button>`;
+  pagerHtml += `<span>第 ${page} / ${totalPages} 页 (共 ${data.total} 条)</span>`;
+  pagerHtml += `<button ${page>=totalPages?'disabled':''} onclick="load(${page+1})">下一页</button>`;
+  document.getElementById('pager').innerHTML = pagerHtml;
+}
+
+load();
+</script>
+</body>
+</html>

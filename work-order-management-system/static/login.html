@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>运维工单系统 - 登录</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: -apple-system, sans-serif; background:#f0f2f5; display:flex; justify-content:center; align-items:center; height:100vh; }
+.card { background:#fff; padding:40px; border-radius:8px; box-shadow:0 2px 12px rgba(0,0,0,0.1); width:360px; }
+.card h1 { text-align:center; margin-bottom:24px; color:#1a1a1a; font-size:20px; }
+.form-group { margin-bottom:16px; }
+.form-group label { display:block; margin-bottom:6px; font-size:14px; color:#333; }
+.form-group input { width:100%; padding:10px 12px; border:1px solid #d9d9d9; border-radius:4px; font-size:14px; }
+.form-group input:focus { outline:none; border-color:#1890ff; }
+.btn { width:100%; padding:10px; background:#1890ff; color:#fff; border:none; border-radius:4px; font-size:14px; cursor:pointer; }
+.btn:hover { background:#40a9ff; }
+.error { color:#ff4d4f; font-size:13px; text-align:center; margin-top:12px; display:none; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>运维工单管理系统</h1>
+  <div class="form-group">
+    <label>用户名</label>
+    <input type="text" id="username" placeholder="请输入用户名">
+  </div>
+  <div class="form-group">
+    <label>密码</label>
+    <input type="password" id="password" placeholder="请输入密码">
+  </div>
+  <button class="btn" onclick="login()">登录</button>
+  <div class="error" id="error"></div>
+</div>
+
+<script>
+async function login() {
+  const username = document.getElementById('username').value;
+  const password = document.getElementById('password').value;
+  const errEl = document.getElementById('error');
+  try {
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({username, password})
+    });
+    const data = await res.json();
+    if (!res.ok) { errEl.textContent = data.error; errEl.style.display = 'block'; return; }
+    localStorage.setItem('token', data.token);
+    const meRes = await fetch('/api/me', {headers:{'Authorization':'Bearer '+data.token}});
+    const me = await meRes.json();
+    localStorage.setItem('user', JSON.stringify(me));
+    window.location.href = '/static/index.html';
+  } catch(e) {
+    errEl.textContent = '网络错误，请重试';
+    errEl.style.display = 'block';
+  }
+}
+document.getElementById('password').addEventListener('keydown', e => { if(e.key==='Enter') login(); });
+</script>
+</body>
+</html>
